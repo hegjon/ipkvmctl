@@ -2,13 +2,13 @@
 """ipkvmctl: drive a KVM over IP from the command line. Supported: kvmd-based KVMs, tested on GL.iNet's Comet
 (GL-RM1 / GL-RM1PE, which run GL.iNet's fork of PiKVM's kvmd).
 
-usage: ipkvmctl TARGET COMMAND [ARGS...]      ipkvmctl jobs      ipkvmctl TARGET COMMAND --help
+usage: ipkvmctl COMMAND TARGET [ARGS...]      ipkvmctl jobs      ipkvmctl COMMAND --help
 
 TARGET is a KVM (its host name or address) or a machine named in the optional inventory, which says which KVM the
 machine is on (`kvm:`). A name without a dot gets the IPKVMCTL_DOMAIN suffix (none by default). Settings come from the
 environment or ~/.config/ipkvmctl/config: IPKVMCTL_PASSWORD, IPKVMCTL_DOMAIN, IPKVMCTL_INVENTORY (see the README).
 
-Commands:
+Commands (each takes TARGET first, except jobs):
   info                       firmware, kvmd, HID, video signal, virtual media, USB gadget at a glance
   check                      probe every API route and the ssh side this tool uses (run after a firmware update)
   shot [OUT]                 screenshot (PNG/JPEG by extension), waking a sleeping display with Shift
@@ -21,6 +21,7 @@ Commands:
   msd [ls|upload|attach|detach|rm]   virtual media: images, fast upload, attach as CD or as a USB disk
   usb [state|order]          the target side of the USB gadget: UDC state, function order, LUN files
   ssh [CMD...]               root shell on the KVM (the password is IPKVMCTL_PASSWORD, or asked for)
+  jobs                       ipkvmctl jobs running on this computer, per KVM
 
 Video runs only while a client holds kvmd's websocket; every command that needs it holds its own and answers
 kvmd's pings, so it is not dropped after 10-15 s.
@@ -460,8 +461,8 @@ def frame(payload, op=2):
 
 class Ssh:
     """root on the KVM: Dropbear, password only. The host key is checked under the KVM's own name (HostKeyAlias),
-    so the key stays valid when the KVM's address changes, and strictly, so a missing key fails at once instead of the askpass
-    helper answering the host-key prompt with the password and hanging."""
+    so the key stays valid when the KVM's address changes, and strictly, so a missing key fails at once instead of the
+    askpass helper answering the host-key prompt with the password and hanging."""
 
     BEGIN, END = "__ipkvmctl_begin__", "__ipkvmctl_end__="
 
@@ -1046,7 +1047,7 @@ def cmd_msd_upload(t, a):
     if name in m.images and not a.force:
         raise Fail(f"{name} already exists on {t.name} ({m.images[name].get('size'):,} bytes): --force replaces it")
     if size > m.free + m.images.get(name, {}).get("size", 0):
-        raise Fail(f"not enough space on {t.name}: {size:,} > {m.free:,} bytes free (ipkvmctl {t.name} msd rm NAME)")
+        raise Fail(f"not enough space on {t.name}: {size:,} > {m.free:,} bytes free (ipkvmctl msd {t.name} rm NAME)")
     t0 = time.monotonic()
     if a.http:
         if name in m.images:  # kvmd's write refuses an existing name
@@ -1179,7 +1180,7 @@ def cmd_msd_attach(t, a):
     api = Api(t)
     m = Msd(api)
     if a.name not in m.images:
-        raise Fail(f"no image {a.name!r} on {t.name} (ipkvmctl {t.name} msd ls)")
+        raise Fail(f"no image {a.name!r} on {t.name} (ipkvmctl msd {t.name} ls)")
     cd = a.cd if a.cd is not None else a.name.lower().endswith(".iso")
     if a.rw and cd:
         raise Fail("--rw is for a disk; a CD-ROM is read-only (add --disk)")
@@ -1207,7 +1208,7 @@ def cmd_msd_detach(t, a):
         return log("nothing attached")
     if m.drive.get("rw") and a.name != m.attached and not a.force:
         raise Fail(f"{m.attached} is attached writable (an OS may run from it): name it to detach "
-                   f"(ipkvmctl {t.name} msd detach {m.attached})")
+                   f"(ipkvmctl msd {t.name} detach {m.attached})")
     if a.name and a.name != m.attached and not a.force:
         raise Fail(f"{m.attached} is attached, not {a.name}")
     api.post("msd/set_connected", connected=0)
@@ -1280,7 +1281,7 @@ def cmd_usb(t, a):
     ifs = st["interfaces"]
     if ifs and not ifs[0].startswith("mass_storage") and any(f.startswith("mass_storage") for f in ifs):
         print("note: storage is not interface 0, so U-Boot and other bootloaders that probe only the first interface "
-              "miss it: ipkvmctl TARGET usb order storage-first")
+              "miss it: ipkvmctl usb TARGET order storage-first")
 
 
 def usb_order(t, order):
@@ -1325,25 +1326,29 @@ def parser():
     p = argparse.ArgumentParser(prog="ipkvmctl", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n", 2)[2])
     p.add_argument("--version", action="version", version=f"ipkvmctl {__version__}")
-    p.add_argument("target", help="a KVM's host name or address, or a machine in the inventory")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+
+    def command(name, **kw):  # every command but jobs: TARGET is its first argument
+        s = sub.add_parser(name, **kw)
+        s.add_argument("target", metavar="TARGET", help="a KVM's host name or address, or a machine in the inventory")
+        return s
     # job=: what the command does about other ipkvmctl jobs on the KVM (class Job)
 
-    s = sub.add_parser("info", help="state at a glance")
+    s = command("info", help="state at a glance")
     s.add_argument("--json", action="store_true")
     s.add_argument("--no-video", action="store_true", help="skip starting the streamer to read the signal")
     s.set_defaults(fn=cmd_info, job=None)
 
-    s = sub.add_parser("check", help="probe the API routes and ssh this tool needs")
+    s = command("check", help="probe the API routes and ssh this tool needs")
     s.set_defaults(fn=cmd_check, job=None)
 
-    s = sub.add_parser("shot", help="screenshot")
+    s = command("shot", help="screenshot")
     s.add_argument("out", nargs="?", help="output file, .png or .jpg (default kvmN-<time>.png)")
     s.add_argument("--no-wake", action="store_true", help="never press Shift to wake a sleeping display")
     s.add_argument("--secs", type=float, default=2.5, help="seconds of stream to read (default 2.5)")
     s.set_defaults(fn=cmd_shot, job=None)  # notes other jobs itself, when it presses Shift
 
-    s = sub.add_parser("key", help="press keys", description="Each argument is one key or chord (a+b). Names are "
+    s = command("key", help="press keys", description="Each argument is one key or chord (a+b). Names are "
                        "KeyboardEvent.code (KeyA Digit1 Enter Escape F12 ControlLeft ArrowDown); esc, ctrl, alt, "
                        "shift, super, f12, a and 1 are accepted too.")
     s.add_argument("keys", nargs="+")
@@ -1356,13 +1361,13 @@ def parser():
     s.add_argument("--force", action="store_true", help="run even when another job sends input to this KVM")
     s.set_defaults(fn=cmd_key, job=lambda a: "input" if a.hold or a.repeat_for else "note")
 
-    s = sub.add_parser("type", help="type text (US layout)")
+    s = command("type", help="type text (US layout)")
     s.add_argument("text", help="text with \\n \\t \\\\ escapes, or - for stdin as is")
     s.add_argument("--press-ms", type=int, default=50)
     s.add_argument("--force", action="store_true", help="run even when another job sends input to this KVM")
     s.set_defaults(fn=cmd_type, job="input")
 
-    s = sub.add_parser("mouse", help="mouse: move X Y | click [X Y] | scroll N",
+    s = command("mouse", help="mouse: move X Y | click [X Y] | scroll N",
                        description="X and Y are pixels of the captured picture, or N%% of its width/height.")
     s.add_argument("action", choices=["move", "click", "scroll"])
     s.add_argument("args", nargs="*")
@@ -1372,7 +1377,7 @@ def parser():
                    help="the target's screen size, when it differs from the capture's")
     s.set_defaults(fn=cmd_mouse, job="note")
 
-    s = sub.add_parser("boot-menu", help="press the machine's firmware boot-menu key through a boot")
+    s = command("boot-menu", help="press the machine's firmware boot-menu key through a boot")
     s.add_argument("--key", help="key or 'hold KEY' (default: the inventory's boot_menu)")
     s.add_argument("--secs", type=float, default=30, help="for how long (default 30)")
     s.add_argument("--every", type=float, default=0.4)
@@ -1382,18 +1387,18 @@ def parser():
     s.add_argument("--force", action="store_true")
     s.set_defaults(fn=cmd_boot_menu, job="input")
 
-    s = sub.add_parser("rec", help="record the H.264 stream")
+    s = command("rec", help="record the H.264 stream")
     s.add_argument("secs", type=float)
     s.add_argument("out")
     s.add_argument("--index", action="store_true", help="also write OUT.idx: 'offset arrival_time' per chunk")
     s.set_defaults(fn=cmd_rec, job="job")
 
-    s = sub.add_parser("wait", help="wait for the HDMI signal to come (signal) or go (nosignal)")
+    s = command("wait", help="wait for the HDMI signal to come (signal) or go (nosignal)")
     s.add_argument("state", choices=["signal", "nosignal"])
     s.add_argument("--timeout", type=float, default=0, help="seconds, 0 = forever (default); exit 1 on timeout")
     s.set_defaults(fn=cmd_wait, job="job")
 
-    s = sub.add_parser("msd", help="virtual media")
+    s = command("msd", help="virtual media")
     ms = s.add_subparsers(dest="msd_cmd", metavar="ls|upload|attach|detach|rm")
     s.set_defaults(fn=cmd_msd_ls, json=False, job=None)
     x = ms.add_parser("ls", help="images on the KVM")
@@ -1425,29 +1430,42 @@ def parser():
     x.add_argument("name")
     x.set_defaults(fn=cmd_msd_rm, job="note")
 
-    s = sub.add_parser("usb", help="USB gadget: state | order storage-first|kvmd")
+    s = command("usb", help="USB gadget: state | order storage-first|kvmd")
     s.add_argument("action", nargs="?", default="state", choices=["state", "order"])
     s.add_argument("order", nargs="?", choices=["storage-first", "kvmd"])
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_usb, job=lambda a: "note" if a.action == "order" else None)
 
-    s = sub.add_parser("ssh", help="root shell or command on the KVM")
+    s = command("ssh", help="root shell or command on the KVM")
     s.add_argument("remote", nargs=argparse.REMAINDER, metavar="CMD")
     s.set_defaults(fn=cmd_ssh, job=None)
+
+    s = sub.add_parser("jobs", help="ipkvmctl jobs running on this computer")
+    s.set_defaults(fn=None, job=None)
+    p.commands = set(sub.choices)
     return p
+
+
+def reorder(argv):
+    """The old order, TARGET COMMAND, still works (with a note): scripts written for it keep running."""
+    cmds = parser().commands
+    if len(argv) >= 2 and argv[0] not in cmds and not argv[0].startswith("-") and argv[1] in cmds - {"jobs"}:
+        log(f"note: the command comes first now: ipkvmctl {shlex.join([argv[1], argv[0]] + argv[2:])}")
+        return [argv[1], argv[0]] + argv[2:]
+    return argv
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # run the cleanups: job file, socat on the KVM
     try:
-        if argv[:1] == ["jobs"]:
+        argv = reorder(argv)
+        a = parser().parse_args(argv or ["--help"])
+        if a.cmd == "jobs":
             return cmd_jobs()
-        if not argv or argv[0] in ("-h", "--help", "--version"):
-            return parser().parse_args(argv or ["--help"])
-        a = parser().parse_args(argv)
         t = resolve(a.target)
-        with Job(t, shlex.join(argv[1:]), a.job(a) if callable(a.job) else a.job, getattr(a, "force", False)):
+        kind = a.job(a) if callable(a.job) else a.job
+        with Job(t, shlex.join(argv[:1] + argv[2:]), kind, getattr(a, "force", False)):
             a.fn(t, a)
     except Fail as e:
         print(f"ipkvmctl: {e}", file=sys.stderr)

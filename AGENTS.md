@@ -14,7 +14,7 @@ Notes for coding agents working on ipkvmctl. What the tool does and how to use i
 ## Checking a change
 
 1. `python3 -m unittest discover -s tests` (add a test for any pure logic you touch).
-2. `ipkvmctl <kvm> check`: every API route and ssh feature, PASS/FAIL.
+2. `ipkvmctl check <kvm>`: every API route and ssh feature, PASS/FAIL.
 3. The command you changed, on a real KVM. Test anything that changes state (`msd attach/detach/upload/rm`,
    `usb order`, keys, typing, mouse) only on a KVM whose machine is off or idle, and put its previous state back
    afterwards (attached image, `start_cdrom`/`start_flash`, USB order). Never detach a writable image a machine

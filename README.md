@@ -26,12 +26,12 @@ curl -o ~/.local/bin/ipkvmctl https://raw.githubusercontent.com/hegjon/ipkvmctl/
 
 ## Setup
 
-ipkvmctl reads its settings from the environment, or from `~/.config/ipkvmctl/config` (`KEY=value` lines; the
+ipkvmctl its reads settings from the environment, or from `~/.config/ipkvmctl/config` (`KEY=value` lines; the
 environment wins; `IPKVMCTL_CONFIG` names another file):
 
 ```
 IPKVMCTL_PASSWORD=...          # the KVM's admin password (kvmd and root ssh); asked for on a terminal when unset
-IPKVMCTL_DOMAIN=.example.lan   # appended to a target without a dot: `ipkvmctl kvm1` -> kvm1.example.lan
+IPKVMCTL_DOMAIN=.example.lan   # appended to a target without a dot: `ipkvmctl info kvm1` -> kvm1.example.lan
 IPKVMCTL_INVENTORY=~/kvms.yaml # optional; default ~/.config/ipkvmctl/inventory.yaml
 ```
 
@@ -46,8 +46,8 @@ ssh-keyscan kvm1.example.lan | sed 's/^[^ ]*/kvm1/' >> ~/.ssh/known_hosts
 
 ## Targets
 
-`ipkvmctl TARGET COMMAND`, where TARGET is a KVM's host name (`kvm1`, `kvm1.example.lan`) or address, or a machine
-named in the inventory. The inventory says which KVM each machine is on, so you can write `ipkvmctl desktop shot`
+`ipkvmctl COMMAND TARGET`, where TARGET is a KVM's host name (`kvm1`, `kvm1.example.lan`) or address, or a machine
+named in the inventory. The inventory says which KVM each machine is on, so you can write `ipkvmctl shot desktop`
 and `boot-menu` knows that machine's boot-menu key. It is an Ansible-style YAML file; ipkvmctl reads every host's
 fields and ignores the grouping:
 
@@ -76,29 +76,31 @@ style).
 ## Commands
 
 ```
-ipkvmctl desktop info                      firmware, USB configured?, HDMI signal, attached media, gadget
-ipkvmctl kvm1 check                        PASS/FAIL for every API route and ssh feature used; rerun after firmware updates
-ipkvmctl desktop shot [out.png]            screenshot; presses Shift to wake a sleeping display (--no-wake)
-ipkvmctl desktop key ctrl+alt+F2 Enter     KeyboardEvent.code names, + for chords; esc/ctrl/alt/f12/a/1 accepted
-ipkvmctl desktop key --repeat-for 20 F11   tap through a firmware window; --hold 10 AltLeft keeps it down
-ipkvmctl desktop type 'a\n'                US-layout ASCII, \n \t \\ escapes; `type -` reads stdin as is
-ipkvmctl desktop mouse click 50% 50%       percent (needs no picture) or capture pixels; --button right, --double; scroll -3
-ipkvmctl desktop boot-menu --after-nosignal   wait for the reboot's signal drop, then tap the inventory's boot_menu key
-ipkvmctl kvm1 rec 600 boot.h264 --index    raw H.264 for N s, reopened across signal drops; .idx = arrival times
-ipkvmctl kvm1 wait nosignal --timeout 900  block until the HDMI signal goes (or `signal` comes back)
-ipkvmctl kvm1 msd                          images, sizes, which one is attached, free space
-ipkvmctl kvm1 msd upload big.iso           socat over TCP (~60-100 MB/s); --http uses kvmd's write (~25 MB/s); --verify
-ipkvmctl kvm1 msd attach big.iso           .iso attaches as CD-ROM; others as a USB disk (--disk/--cd, --rw)
-ipkvmctl kvm1 msd attach pi.img --disk --rw --storage-first   disk for U-Boot / a Pi: flash drive off, storage = interface 0
-ipkvmctl kvm1 msd detach [NAME]            NAME required when the drive is writable (an OS may run from it)
-ipkvmctl kvm1 msd rm NAME
-ipkvmctl kvm1 usb                          UDC state (configured / not attached / default), interface order, LUN files
-ipkvmctl kvm1 usb order storage-first|kvmd
-ipkvmctl kvm1 ssh [CMD...]
+ipkvmctl info desktop                      firmware, USB configured?, HDMI signal, attached media, gadget
+ipkvmctl check kvm1                        PASS/FAIL for every API route and ssh feature used; rerun after firmware updates
+ipkvmctl shot desktop [out.png]            screenshot; presses Shift to wake a sleeping display (--no-wake)
+ipkvmctl key desktop ctrl+alt+F2 Enter     KeyboardEvent.code names, + for chords; esc/ctrl/alt/f12/a/1 accepted
+ipkvmctl key desktop --repeat-for 20 F11   tap through a firmware window; --hold 10 AltLeft keeps it down
+ipkvmctl type desktop 'a\n'                US-layout ASCII, \n \t \\ escapes; `type -` reads stdin as is
+ipkvmctl mouse desktop click 50% 50%       percent (needs no picture) or capture pixels; --button right, --double; scroll -3
+ipkvmctl boot-menu desktop --after-nosignal   wait for the reboot's signal drop, then tap the inventory's boot_menu key
+ipkvmctl rec kvm1 600 boot.h264 --index    raw H.264 for N s, reopened across signal drops; .idx = arrival times
+ipkvmctl wait kvm1 nosignal --timeout 900  block until the HDMI signal goes (or `signal` comes back)
+ipkvmctl msd kvm1                          images, sizes, which one is attached, free space
+ipkvmctl msd kvm1 upload big.iso           socat over TCP (~60-100 MB/s); --http uses kvmd's write (~25 MB/s); --verify
+ipkvmctl msd kvm1 attach big.iso           .iso attaches as CD-ROM; others as a USB disk (--disk/--cd, --rw)
+ipkvmctl msd kvm1 attach pi.img --disk --rw --storage-first   disk for U-Boot / a Pi: flash drive off, storage = interface 0
+ipkvmctl msd kvm1 detach [NAME]            NAME required when the drive is writable (an OS may run from it)
+ipkvmctl msd kvm1 rm NAME
+ipkvmctl usb kvm1                          UDC state (configured / not attached / default), interface order, LUN files
+ipkvmctl usb kvm1 order storage-first|kvmd
+ipkvmctl ssh kvm1 [CMD...]
 ipkvmctl jobs                              ipkvmctl jobs on this computer: wait, rec, msd upload, and input jobs
 ```
 
-`ipkvmctl TARGET COMMAND --help` has the details. Every error ends as one `ipkvmctl: ...` line and exit status 1.
+`ipkvmctl COMMAND --help` has the details. Every error ends as one `ipkvmctl: ...` line and exit status 1.
+
+The old order, `ipkvmctl TARGET COMMAND`, still works and prints the new form on stderr.
 
 ## What it does for you
 
@@ -141,14 +143,14 @@ Comet certificates are self-signed, so ipkvmctl doesn't verify the KVM's TLS cer
 - ATX power (`/api/atx`): untested, no ATX board at hand.
 - Keyboard layouts other than US for `type`.
 
-Tested with Comet firmware V1.10.x (kvmd 4.82). `ipkvmctl KVM check` tells you whether yours behaves the same.
+Tested with Comet firmware V1.10.x (kvmd 4.82). `ipkvmctl check KVM` tells you whether yours behaves the same.
 
 ## Tests
 
 `python3 -m unittest discover -s tests` covers everything that needs no KVM: both inventory readers (and that
 they agree, when PyYAML is installed), config and targets, key names and image names, websocket framing and ping
 answers, the signal rule, the virtual-media snapshot, ssh's output markers and retry, the jobs rules and argument
-parsing. `ipkvmctl KVM check` is the live test.
+parsing. `ipkvmctl check KVM` is the live test.
 
 ## License
 

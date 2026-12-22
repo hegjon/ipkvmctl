@@ -350,26 +350,37 @@ class Poll(unittest.TestCase):
 class Cli(unittest.TestCase):
     def test_parse(self):
         p = ipkvmctl.parser()
-        a = p.parse_args(["kvm5", "key", "--repeat-for", "20", "F11"])
+        a = p.parse_args(["key", "kvm5", "--repeat-for", "20", "F11"])
         self.assertEqual((a.keys, a.repeat_for, a.job(a)), (["F11"], 20.0, "input"))
-        a = p.parse_args(["kvm5", "key", "Enter"])
+        a = p.parse_args(["key", "kvm5", "Enter"])
         self.assertEqual(a.job(a), "note")
-        a = p.parse_args(["kvm5", "msd", "attach", "x.img", "--disk", "--rw"])
+        a = p.parse_args(["msd", "kvm5", "attach", "x.img", "--disk", "--rw"])
         self.assertEqual((a.cd, a.rw, a.job), (False, True, "note"))
-        a = p.parse_args(["kvm5", "msd", "attach", "x.iso"])
+        a = p.parse_args(["msd", "kvm5", "attach", "x.iso"])
         self.assertIsNone(a.cd)
-        a = p.parse_args(["kvm5", "msd"])
+        a = p.parse_args(["msd", "kvm5"])
         self.assertEqual((a.fn, a.job), (ipkvmctl.cmd_msd_ls, None))
-        a = p.parse_args(["kvm5", "msd", "upload", "f.img"])
+        a = p.parse_args(["msd", "kvm5", "upload", "f.img"])
         self.assertEqual(a.job, "job")
-        a = p.parse_args(["kvm5", "ssh", "ls", "-la", "/userdata"])
+        a = p.parse_args(["ssh", "kvm5", "ls", "-la", "/userdata"])
         self.assertEqual((a.cmd, a.remote), ("ssh", ["ls", "-la", "/userdata"]))
-        a = p.parse_args(["kvm5", "mouse", "click", "10", "20", "--size", "1920x1080"])
+        a = p.parse_args(["mouse", "kvm5", "click", "10", "20", "--size", "1920x1080"])
         self.assertEqual(a.size, (1920, 1080))
-        a = p.parse_args(["kvm5", "usb", "order", "storage-first"])
+        a = p.parse_args(["usb", "kvm5", "order", "storage-first"])
         self.assertEqual(a.job(a), "note")
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
-            p.parse_args(["kvm5", "key", "--hold", "1", "--repeat-for", "2", "F11"])
+            p.parse_args(["key", "kvm5", "--hold", "1", "--repeat-for", "2", "F11"])
+        a = p.parse_args(["jobs"])
+        self.assertEqual(a.cmd, "jobs")
+        a = p.parse_args(["msd", "kvm5", "attach", "x.iso"])
+        self.assertEqual((a.target, a.name), ("kvm5", "x.iso"))
+
+    def test_old_order(self):
+        with mock.patch("sys.stderr") as err:
+            self.assertEqual(ipkvmctl.reorder(["kvm5", "msd", "ls"]), ["msd", "kvm5", "ls"])
+            self.assertIn("command comes first", "".join(c.args[0] for c in err.write.call_args_list))
+        for argv in (["msd", "kvm5", "ls"], ["ssh", "kvm5", "info"], ["jobs"], ["--help"], [], ["kvm5", "jobs"]):
+            self.assertEqual(ipkvmctl.reorder(list(argv)), argv)
 
 
 if __name__ == "__main__":
