@@ -3,13 +3,13 @@ import importlib.util, json, os, socket, subprocess, sys, tempfile, threading, t
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-# Not the user's own settings: no config file, no GLKVM_* from the environment.
-for _key in [k for k in os.environ if k.startswith("GLKVM_")]:
+# Not the user's own settings: no config file, no IPKVMCTL_* from the environment.
+for _key in [k for k in os.environ if k.startswith("IPKVMCTL_")]:
     del os.environ[_key]
-os.environ["GLKVM_CONFIG"] = os.devnull
-import glkvm  # noqa: E402
+os.environ["IPKVMCTL_CONFIG"] = os.devnull
+import ipkvmctl  # noqa: E402
 
-glkvm.PASSWORD = "test"
+ipkvmctl.PASSWORD = "test"
 
 HAVE_YAML = importlib.util.find_spec("yaml") is not None
 
@@ -39,9 +39,9 @@ all:
           tool: nanokvm
         kvm5:
           model: GL.iNet Comet PoE (GL-RM1PE)
-          tool: glkvm
+          tool: ipkvmctl
         kvm12:
-          tool: glkvm
+          tool: ipkvmctl
 """
 
 
@@ -50,7 +50,7 @@ class Inventory(unittest.TestCase):
         fd, self.path = tempfile.mkstemp(suffix=".yaml")
         with os.fdopen(fd, "w") as f:
             f.write(INV)
-        patcher = mock.patch.object(glkvm, "DOMAIN", ".example")
+        patcher = mock.patch.object(ipkvmctl, "DOMAIN", ".example")
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -58,7 +58,7 @@ class Inventory(unittest.TestCase):
         os.unlink(self.path)
 
     def readers(self):
-        return [glkvm.read_inventory_flat(self.path)] + ([glkvm.read_inventory(self.path)] if HAVE_YAML else [])
+        return [ipkvmctl.read_inventory_flat(self.path)] + ([ipkvmctl.read_inventory(self.path)] if HAVE_YAML else [])
 
     @unittest.skipUnless(HAVE_YAML, "PyYAML not installed for this Python")
     def test_readers_agree(self):
@@ -76,75 +76,75 @@ class Inventory(unittest.TestCase):
 
     def test_resolve(self):
         for inv in self.readers():
-            t = glkvm.resolve("desktop", inv)
+            t = ipkvmctl.resolve("desktop", inv)
             self.assertEqual((t.name, t.host, t.machine, t.inv.get("boot_menu")),
                              ("kvm5", "kvm5.example", "desktop", "F11"))
-            t = glkvm.resolve("kvm5", inv)
+            t = ipkvmctl.resolve("kvm5", inv)
             self.assertEqual((t.host, t.machine), ("kvm5.example", "desktop"))
-            self.assertEqual(glkvm.resolve("kvm5.example", inv).name, "kvm5")
-            self.assertEqual(glkvm.resolve("192.0.2.10", inv).host, "192.0.2.10")
-            t = glkvm.resolve("comet", inv)  # any KVM by its host name, inventory or not
+            self.assertEqual(ipkvmctl.resolve("kvm5.example", inv).name, "kvm5")
+            self.assertEqual(ipkvmctl.resolve("192.0.2.10", inv).host, "192.0.2.10")
+            t = ipkvmctl.resolve("comet", inv)  # any KVM by its host name, inventory or not
             self.assertEqual((t.name, t.host, t.machine), ("comet", "comet.example", None))
             for arg, msg in [("oldlaptop", "no KVM"), ("spare", "no KVM"), ("nuc", "nanokvm"), ("kvm2", "nanokvm"),
                              ("multi", "port 3"), ("kvm12:3", "no ports"), ("kvm5.example:443", "no ports"),
                              ("fe80::1", "IPv6"), ("no such", "bad target"), ("-x", "bad target")]:
-                with self.assertRaisesRegex(glkvm.Fail, msg):
-                    glkvm.resolve(arg, inv)
+                with self.assertRaisesRegex(ipkvmctl.Fail, msg):
+                    ipkvmctl.resolve(arg, inv)
 
     def test_no_inventory(self):
-        self.assertEqual(glkvm.read_inventory(self.path + ".missing"), {})
-        with mock.patch.object(glkvm, "DOMAIN", ""):
-            self.assertEqual(glkvm.resolve("comet", {}).host, "comet")
+        self.assertEqual(ipkvmctl.read_inventory(self.path + ".missing"), {})
+        with mock.patch.object(ipkvmctl, "DOMAIN", ""):
+            self.assertEqual(ipkvmctl.resolve("comet", {}).host, "comet")
 
 
 class Config(unittest.TestCase):
     def test_file_and_environment(self):
         with tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False) as f:
-            f.write("# glkvm\nGLKVM_DOMAIN=.example\nexport GLKVM_PASSWORD='s3cret'\nnonsense\n")
+            f.write("# ipkvmctl\nIPKVMCTL_DOMAIN=.example\nexport IPKVMCTL_PASSWORD='s3cret'\nnonsense\n")
         self.addCleanup(os.unlink, f.name)
-        conf = glkvm.read_config(f.name)
-        self.assertEqual(conf, {"GLKVM_DOMAIN": ".example", "GLKVM_PASSWORD": "s3cret"})
-        self.assertEqual(glkvm.read_config(f.name + ".missing"), {})
-        with mock.patch.dict(os.environ, {"GLKVM_DOMAIN": ".other"}):
-            self.assertEqual(glkvm.setting(conf, "GLKVM_DOMAIN"), ".other")
-        with mock.patch.dict(os.environ, {"GLKVM_DOMAIN": ""}):
-            self.assertEqual(glkvm.setting(conf, "GLKVM_DOMAIN"), ".example")
-        self.assertEqual(glkvm.setting(conf, "GLKVM_INVENTORY", "x"), "x")
+        conf = ipkvmctl.read_config(f.name)
+        self.assertEqual(conf, {"IPKVMCTL_DOMAIN": ".example", "IPKVMCTL_PASSWORD": "s3cret"})
+        self.assertEqual(ipkvmctl.read_config(f.name + ".missing"), {})
+        with mock.patch.dict(os.environ, {"IPKVMCTL_DOMAIN": ".other"}):
+            self.assertEqual(ipkvmctl.setting(conf, "IPKVMCTL_DOMAIN"), ".other")
+        with mock.patch.dict(os.environ, {"IPKVMCTL_DOMAIN": ""}):
+            self.assertEqual(ipkvmctl.setting(conf, "IPKVMCTL_DOMAIN"), ".example")
+        self.assertEqual(ipkvmctl.setting(conf, "IPKVMCTL_INVENTORY", "x"), "x")
 
     def test_password(self):
-        with mock.patch.object(glkvm, "PASSWORD", ""), mock.patch.object(glkvm.sys.stdin, "isatty", lambda: False):
-            with self.assertRaisesRegex(glkvm.Fail, "GLKVM_PASSWORD"):
-                glkvm.password()
-        with mock.patch.object(glkvm, "PASSWORD", "pw"):
-            self.assertEqual(glkvm.password(), "pw")
+        with mock.patch.object(ipkvmctl, "PASSWORD", ""), mock.patch.object(ipkvmctl.sys.stdin, "isatty", lambda: False):
+            with self.assertRaisesRegex(ipkvmctl.Fail, "IPKVMCTL_PASSWORD"):
+                ipkvmctl.password()
+        with mock.patch.object(ipkvmctl, "PASSWORD", "pw"):
+            self.assertEqual(ipkvmctl.password(), "pw")
 
 
 class Keys(unittest.TestCase):
     def test_chars(self):
-        self.assertEqual(glkvm.char_keys("a"), ["KeyA"])
-        self.assertEqual(glkvm.char_keys("A"), ["ShiftLeft", "KeyA"])
-        self.assertEqual(glkvm.char_keys("7"), ["Digit7"])
-        self.assertEqual(glkvm.char_keys("\n"), ["Enter"])
-        self.assertEqual(glkvm.char_keys("|"), ["ShiftLeft", "Backslash"])
+        self.assertEqual(ipkvmctl.char_keys("a"), ["KeyA"])
+        self.assertEqual(ipkvmctl.char_keys("A"), ["ShiftLeft", "KeyA"])
+        self.assertEqual(ipkvmctl.char_keys("7"), ["Digit7"])
+        self.assertEqual(ipkvmctl.char_keys("\n"), ["Enter"])
+        self.assertEqual(ipkvmctl.char_keys("|"), ["ShiftLeft", "Backslash"])
         for bad in ("é", "ä", "€", "٣"):
-            with self.assertRaises(glkvm.Fail):
-                glkvm.char_keys(bad)
+            with self.assertRaises(ipkvmctl.Fail):
+                ipkvmctl.char_keys(bad)
 
     def test_unescape(self):
-        self.assertEqual(glkvm.unescape("a\\nb\\tc\\\\d é"), "a\nb\tc\\d é")
+        self.assertEqual(ipkvmctl.unescape("a\\nb\\tc\\\\d é"), "a\nb\tc\\d é")
         for bad in ("\\x41", "\\r"):
-            with self.assertRaises(glkvm.Fail):
-                glkvm.unescape(bad)
+            with self.assertRaises(ipkvmctl.Fail):
+                ipkvmctl.unescape(bad)
 
     def test_names(self):
-        self.assertEqual(glkvm.combo("ControlLeft+AltLeft+F2"), ["ControlLeft", "AltLeft", "F2"])
-        self.assertEqual(glkvm.combo("ctrl+alt+f2"), ["ControlLeft", "AltLeft", "F2"])
-        self.assertEqual(glkvm.combo("esc"), ["Escape"])
-        self.assertEqual(glkvm.combo("a"), ["KeyA"])
-        self.assertEqual(glkvm.combo("1"), ["Digit1"])
+        self.assertEqual(ipkvmctl.combo("ControlLeft+AltLeft+F2"), ["ControlLeft", "AltLeft", "F2"])
+        self.assertEqual(ipkvmctl.combo("ctrl+alt+f2"), ["ControlLeft", "AltLeft", "F2"])
+        self.assertEqual(ipkvmctl.combo("esc"), ["Escape"])
+        self.assertEqual(ipkvmctl.combo("a"), ["KeyA"])
+        self.assertEqual(ipkvmctl.combo("1"), ["Digit1"])
         for bad in ("not a key", "٣", "²", "Kéy"):
-            with self.assertRaises(glkvm.Fail):
-                glkvm.combo(bad)
+            with self.assertRaises(ipkvmctl.Fail):
+                ipkvmctl.combo(bad)
 
 
 class Frames(unittest.TestCase):
@@ -160,15 +160,15 @@ class Frames(unittest.TestCase):
     def test_sizes(self):
         for n in (0, 5, 125, 126, 65535, 65536):
             p = os.urandom(n)
-            b0, got = self.unmask(glkvm.frame(p))
+            b0, got = self.unmask(ipkvmctl.frame(p))
             self.assertEqual((b0, got), (0x82, p))
-        self.assertEqual(glkvm.frame(b"", op=0xA)[0], 0x8A)
+        self.assertEqual(ipkvmctl.frame(b"", op=0xA)[0], 0x8A)
 
     def test_reader_answers_pings(self):
         """kvmd drops a client that does not answer its pings, and the video streamer with it."""
         ours, kvmd = socket.socketpair()
-        ws = glkvm.WS.__new__(glkvm.WS)
-        ws.api, ws.s, ws.rest, ws.lock, ws.alive = glkvm.Api(glkvm.Target("kvm5", "kvm5.example")), ours, b"", \
+        ws = ipkvmctl.WS.__new__(ipkvmctl.WS)
+        ws.api, ws.s, ws.rest, ws.lock, ws.alive = ipkvmctl.Api(ipkvmctl.Target("kvm5", "kvm5.example")), ours, b"", \
             threading.Lock(), True
         th = threading.Thread(target=ws._reader, daemon=True)
         th.start()
@@ -179,7 +179,7 @@ class Frames(unittest.TestCase):
         kvmd.sendall(bytes([0x88, 0]))  # close
         th.join(2)
         self.assertFalse(ws.alive)
-        with self.assertRaisesRegex(glkvm.Fail, "closed the websocket"):
+        with self.assertRaisesRegex(ipkvmctl.Fail, "closed the websocket"):
             ws.key("KeyA", True)
         ours.close()
         kvmd.close()
@@ -187,22 +187,22 @@ class Frames(unittest.TestCase):
 
 class Mouse(unittest.TestCase):
     def test_axis(self):
-        self.assertEqual(glkvm.axis("0", 1920), -32768)
-        self.assertEqual(glkvm.axis("1919", 1920), 32767)
-        self.assertEqual(glkvm.axis("5000", 1920), 32767)
-        self.assertEqual(glkvm.axis("50%", 1), 0)
-        self.assertEqual(glkvm.axis("100%", 1), 32767)
-        self.assertEqual(glkvm.axis("50%", 1920), glkvm.axis("50%", 1))  # percent needs no screen size
+        self.assertEqual(ipkvmctl.axis("0", 1920), -32768)
+        self.assertEqual(ipkvmctl.axis("1919", 1920), 32767)
+        self.assertEqual(ipkvmctl.axis("5000", 1920), 32767)
+        self.assertEqual(ipkvmctl.axis("50%", 1), 0)
+        self.assertEqual(ipkvmctl.axis("100%", 1), 32767)
+        self.assertEqual(ipkvmctl.axis("50%", 1920), ipkvmctl.axis("50%", 1))  # percent needs no screen size
 
     def test_size(self):
-        self.assertEqual(glkvm.size_arg("1920x1080"), (1920, 1080))
+        self.assertEqual(ipkvmctl.size_arg("1920x1080"), (1920, 1080))
         with self.assertRaises(Exception):
-            glkvm.size_arg("1920")
+            ipkvmctl.size_arg("1920")
 
 
-class FakeApi(glkvm.Api):
+class FakeApi(ipkvmctl.Api):
     def __init__(self, answers):
-        super().__init__(glkvm.Target("kvm5", "kvm5.example"))
+        super().__init__(ipkvmctl.Target("kvm5", "kvm5.example"))
         self.answers = answers
 
     def get(self, path, **params):
@@ -230,7 +230,7 @@ class Source(unittest.TestCase):
 
     def test_no_streamer(self):
         self.assertIsNone(FakeApi({"streamer": {"streamer": None}}).source())
-        api = FakeApi({"streamer": glkvm.Fail("refused")})
+        api = FakeApi({"streamer": ipkvmctl.Fail("refused")})
         self.assertIsNone(api.source())
         self.assertEqual(str(api.error), "refused")
 
@@ -241,21 +241,21 @@ class MsdState(unittest.TestCase):
                        "parts": {"": {"free": 5, "size": 50}}}}
 
     def test_snapshot(self):
-        m = glkvm.Msd(FakeApi({"msd": self.MSD}))
+        m = ipkvmctl.Msd(FakeApi({"msd": self.MSD}))
         self.assertEqual((m.attached, m.selected, m.free, m.size, sorted(m.images)),
                          ("pi.img", "pi.img", 5, 50, ["pi.img", "x.iso"]))
         self.assertEqual(m.kind(), "disk, writable")
-        m = glkvm.Msd(FakeApi({"msd": dict(self.MSD, drive=dict(self.MSD["drive"], connected=False))}))
+        m = ipkvmctl.Msd(FakeApi({"msd": dict(self.MSD, drive=dict(self.MSD["drive"], connected=False))}))
         self.assertEqual((m.attached, m.selected), (None, "pi.img"))
-        m = glkvm.Msd(FakeApi({"msd": {}}))
+        m = ipkvmctl.Msd(FakeApi({"msd": {}}))
         self.assertEqual((m.attached, m.images, m.free), (None, {}, 0))
 
     def test_names(self):
         for ok in ("distro-3f59a9d4-edge.iso", "k17_pi5.img", "a+b.iso", "1.iso"):
-            glkvm.check_name(ok)
+            ipkvmctl.check_name(ok)
         for bad in ("", "x;reboot", "a(1).iso", "a,b.iso", "*.iso", "a b.iso", ".hidden", "-rf", "a/b", "x\n"):
-            with self.assertRaises(glkvm.Fail, msg=bad):
-                glkvm.check_name(bad)
+            with self.assertRaises(ipkvmctl.Fail, msg=bad):
+                ipkvmctl.check_name(bad)
 
 
 class SshRun(unittest.TestCase):
@@ -268,12 +268,12 @@ class SshRun(unittest.TestCase):
             calls.append(argv)
             out, rc = outputs[len(calls) - 1]
             return subprocess.CompletedProcess(argv, rc, out, "")
-        with glkvm.Ssh(glkvm.Target("kvm5", "kvm5.example")) as s, mock.patch.object(glkvm.subprocess, "run", fake), \
-                mock.patch.object(glkvm.time, "sleep"):
+        with ipkvmctl.Ssh(ipkvmctl.Target("kvm5", "kvm5.example")) as s, mock.patch.object(ipkvmctl.subprocess, "run", fake), \
+                mock.patch.object(ipkvmctl.time, "sleep"):
             return s.run("echo hi", **kw), len(calls)
 
     def ok(self, body, rc=0):
-        return f"{glkvm.Ssh.BEGIN}\n{body}{glkvm.Ssh.END}{rc}\n", 0
+        return f"{ipkvmctl.Ssh.BEGIN}\n{body}{ipkvmctl.Ssh.END}{rc}\n", 0
 
     def test_markers(self):
         self.assertEqual(self.run_with([self.ok("hi\n")]), ("hi\n", 1))
@@ -282,24 +282,24 @@ class SshRun(unittest.TestCase):
         self.assertEqual(self.run_with([("", 0), ("hi\n", 0), self.ok("hi\n")]), ("hi\n", 3))
 
     def test_dropped_output_without_retry(self):
-        with self.assertRaises(glkvm.Dropped):
+        with self.assertRaises(ipkvmctl.Dropped):
             self.run_with([("", 0)], retry=False)
 
     def test_exit_status(self):
-        with self.assertRaisesRegex(glkvm.Fail, "exit 3"):
+        with self.assertRaisesRegex(ipkvmctl.Fail, "exit 3"):
             self.run_with([self.ok("oops\n", 3)])
         self.assertEqual(self.run_with([self.ok("x\n", 3)], check=False)[0], "x\n")
-        with self.assertRaisesRegex(glkvm.Fail, "ssh: exit 255"):
+        with self.assertRaisesRegex(ipkvmctl.Fail, "ssh: exit 255"):
             self.run_with([("", 255)])
 
 
 class Jobs(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.patches = [mock.patch.object(glkvm, "JOBS", self.dir.name), mock.patch.object(glkvm, "log")]
+        self.patches = [mock.patch.object(ipkvmctl, "JOBS", self.dir.name), mock.patch.object(ipkvmctl, "log")]
         for p in self.patches:
             p.start()
-        self.t = glkvm.Target("kvm5", "kvm5.example")
+        self.t = ipkvmctl.Target("kvm5", "kvm5.example")
 
     def tearDown(self):
         for p in self.patches:
@@ -312,44 +312,44 @@ class Jobs(unittest.TestCase):
 
     def test_input_refused(self):
         self.other(input=True)
-        with self.assertRaisesRegex(glkvm.Fail, "already has a job sending input"):
-            glkvm.Job(self.t, "key --hold 5 AltLeft", "input")
-        with glkvm.Job(self.t, "key --hold 5 AltLeft", "input", force=True) as j:
+        with self.assertRaisesRegex(ipkvmctl.Fail, "already has a job sending input"):
+            ipkvmctl.Job(self.t, "key --hold 5 AltLeft", "input")
+        with ipkvmctl.Job(self.t, "key --hold 5 AltLeft", "input", force=True) as j:
             self.assertTrue(os.path.exists(j.path))
         self.assertFalse(os.path.exists(j.path))
 
     def test_kinds(self):
         self.other(input=False)
-        with glkvm.Job(self.t, "type x", "input") as j:  # another job, but not sending input
+        with ipkvmctl.Job(self.t, "type x", "input") as j:  # another job, but not sending input
             self.assertTrue(j.path)
-        self.assertIsNone(glkvm.Job(self.t, "shot", "note").path)
-        self.assertIsNone(glkvm.Job(self.t, "info", None).path)
-        with glkvm.Job(self.t, "rec 10 x.h264", "job") as j:
+        self.assertIsNone(ipkvmctl.Job(self.t, "shot", "note").path)
+        self.assertIsNone(ipkvmctl.Job(self.t, "info", None).path)
+        with ipkvmctl.Job(self.t, "rec 10 x.h264", "job") as j:
             with open(j.path) as f:
                 self.assertEqual(json.load(f)["input"], False)
-            self.assertEqual([x["what"] for x in glkvm.jobs_live("kvm5")], ["boot-menu"])  # not ourselves
+            self.assertEqual([x["what"] for x in ipkvmctl.jobs_live("kvm5")], ["boot-menu"])  # not ourselves
 
     def test_dead_and_partial_files(self):
         with open(os.path.join(self.dir.name, "kvm5.999999999.json"), "w") as f:
             json.dump({"pid": 999999999, "kvm": "kvm5", "what": "x", "since": "now"}, f)
         with open(os.path.join(self.dir.name, "kvm5.1.json.tmp"), "w") as f:
             f.write("{")  # mid-write: skipped, not deleted
-        self.assertEqual(glkvm.jobs_live(), [])
+        self.assertEqual(ipkvmctl.jobs_live(), [])
         self.assertEqual(os.listdir(self.dir.name), ["kvm5.1.json.tmp"])
 
 
 class Poll(unittest.TestCase):
     def test_poll(self):
         n = []
-        self.assertEqual(glkvm.poll(lambda: n.append(1) or len(n) >= 3 and "x", 5, every=0.01), "x")
+        self.assertEqual(ipkvmctl.poll(lambda: n.append(1) or len(n) >= 3 and "x", 5, every=0.01), "x")
         t0 = time.monotonic()
-        self.assertIsNone(glkvm.poll(lambda: 0, 0.05, every=0.01))
+        self.assertIsNone(ipkvmctl.poll(lambda: 0, 0.05, every=0.01))
         self.assertLess(time.monotonic() - t0, 1)
 
 
 class Cli(unittest.TestCase):
     def test_parse(self):
-        p = glkvm.parser()
+        p = ipkvmctl.parser()
         a = p.parse_args(["kvm5", "key", "--repeat-for", "20", "F11"])
         self.assertEqual((a.keys, a.repeat_for, a.job(a)), (["F11"], 20.0, "input"))
         a = p.parse_args(["kvm5", "key", "Enter"])
@@ -359,7 +359,7 @@ class Cli(unittest.TestCase):
         a = p.parse_args(["kvm5", "msd", "attach", "x.iso"])
         self.assertIsNone(a.cd)
         a = p.parse_args(["kvm5", "msd"])
-        self.assertEqual((a.fn, a.job), (glkvm.cmd_msd_ls, None))
+        self.assertEqual((a.fn, a.job), (ipkvmctl.cmd_msd_ls, None))
         a = p.parse_args(["kvm5", "msd", "upload", "f.img"])
         self.assertEqual(a.job, "job")
         a = p.parse_args(["kvm5", "ssh", "ls", "-la", "/userdata"])

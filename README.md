@@ -1,12 +1,13 @@
-# glkvm
+# ipkvmctl
 
-A command-line tool for GL.iNet Comet KVMs (GL-RM1, GL-RM1PE): screenshots, keys and typing, the mouse, virtual
-media, recording, and waiting for the target's video signal. It is not GL.iNet's firmware (`gl-inet/glkvm`); it is
-a client for it.
+A command-line tool for KVMs over IP: screenshots, keys and typing, the mouse, virtual media, recording, and
+waiting for the target's video signal.
 
-The Comet runs GL.iNet's fork of PiKVM's kvmd. glkvm talks to its HTTPS API and websocket, and over ssh (root,
-Dropbear) for the parts the API doesn't cover. Built for unattended use: installs and tests driven by scripts and
-cron, where a KVM is the target machine's only screen and keyboard.
+Supported today: GL.iNet Comet (GL-RM1, GL-RM1PE). The Comet runs GL.iNet's fork of PiKVM's kvmd; ipkvmctl talks to
+its HTTPS API and websocket, and over ssh (root, Dropbear) for the parts the API doesn't cover. Other kvmd-based
+KVMs (PiKVM and its kin) may work but are untested; KVMs with other APIs could become further backends. Built for
+unattended use: installs and tests driven by scripts and cron, where a KVM is the target machine's only screen and
+keyboard.
 
 One Python file, standard library only (PyYAML is used when present, not needed). `shot` needs `ffmpeg`; ssh
 features need an OpenSSH client. Linux and macOS.
@@ -14,24 +15,24 @@ features need an OpenSSH client. Linux and macOS.
 ## Install
 
 ```
-uv tool install git+https://github.com/hegjon/glkvm     # or: pipx install git+https://github.com/hegjon/glkvm
+uv tool install git+https://github.com/hegjon/ipkvmctl     # or: pipx install git+https://github.com/hegjon/ipkvmctl
 ```
 
 Or put the file on your PATH: it runs under any Python 3.9 or newer.
 
 ```
-curl -o ~/.local/bin/glkvm https://raw.githubusercontent.com/hegjon/glkvm/master/glkvm.py && chmod +x ~/.local/bin/glkvm
+curl -o ~/.local/bin/ipkvmctl https://raw.githubusercontent.com/hegjon/ipkvmctl/master/ipkvmctl.py && chmod +x ~/.local/bin/ipkvmctl
 ```
 
 ## Setup
 
-glkvm reads its settings from the environment, or from `~/.config/glkvm/config` (`KEY=value` lines; the
-environment wins; `GLKVM_CONFIG` names another file):
+ipkvmctl reads its settings from the environment, or from `~/.config/ipkvmctl/config` (`KEY=value` lines; the
+environment wins; `IPKVMCTL_CONFIG` names another file):
 
 ```
-GLKVM_PASSWORD=...          # the KVM's admin password (kvmd and root ssh); asked for on a terminal when unset
-GLKVM_DOMAIN=.example.lan   # appended to a target without a dot: `glkvm kvm1` -> kvm1.example.lan
-GLKVM_INVENTORY=~/kvms.yaml # optional; default ~/.config/glkvm/inventory.yaml
+IPKVMCTL_PASSWORD=...          # the KVM's admin password (kvmd and root ssh); asked for on a terminal when unset
+IPKVMCTL_DOMAIN=.example.lan   # appended to a target without a dot: `ipkvmctl kvm1` -> kvm1.example.lan
+IPKVMCTL_INVENTORY=~/kvms.yaml # optional; default ~/.config/ipkvmctl/inventory.yaml
 ```
 
 Keep the file private (`chmod 600`) when it holds the password. With kvmd's login turned off, the API needs no
@@ -45,9 +46,9 @@ ssh-keyscan kvm1.example.lan | sed 's/^[^ ]*/kvm1/' >> ~/.ssh/known_hosts
 
 ## Targets
 
-`glkvm TARGET COMMAND`, where TARGET is a KVM's host name (`kvm1`, `kvm1.example.lan`) or address, or a machine
-named in the inventory. The inventory says which KVM each machine is on, so you can write `glkvm desktop shot`
-and `boot-menu` knows that machine's boot-menu key. It is an Ansible-style YAML file; glkvm reads every host's
+`ipkvmctl TARGET COMMAND`, where TARGET is a KVM's host name (`kvm1`, `kvm1.example.lan`) or address, or a machine
+named in the inventory. The inventory says which KVM each machine is on, so you can write `ipkvmctl desktop shot`
+and `boot-menu` knows that machine's boot-menu key. It is an Ansible-style YAML file; ipkvmctl reads every host's
 fields and ignores the grouping:
 
 ```yaml
@@ -66,7 +67,7 @@ all:
           model: GL.iNet Comet (GL-RM1)
         kvm3:
           model: Sipeed NanoKVM
-          tool: nanokvm      # any tool other than glkvm: glkvm refuses this KVM
+          tool: nanokvm      # any tool other than ipkvmctl or kvmd: ipkvmctl refuses this KVM
 ```
 
 Without PyYAML a small built-in reader handles files of this shape (nested `key: value` maps, no lists or flow
@@ -75,29 +76,29 @@ style).
 ## Commands
 
 ```
-glkvm desktop info                      firmware, USB configured?, HDMI signal, attached media, gadget
-glkvm kvm1 check                        PASS/FAIL for every API route and ssh feature used; rerun after firmware updates
-glkvm desktop shot [out.png]            screenshot; presses Shift to wake a sleeping display (--no-wake)
-glkvm desktop key ctrl+alt+F2 Enter     KeyboardEvent.code names, + for chords; esc/ctrl/alt/f12/a/1 accepted
-glkvm desktop key --repeat-for 20 F11   tap through a firmware window; --hold 10 AltLeft keeps it down
-glkvm desktop type 'a\n'                US-layout ASCII, \n \t \\ escapes; `type -` reads stdin as is
-glkvm desktop mouse click 50% 50%       percent (needs no picture) or capture pixels; --button right, --double; scroll -3
-glkvm desktop boot-menu --after-nosignal   wait for the reboot's signal drop, then tap the inventory's boot_menu key
-glkvm kvm1 rec 600 boot.h264 --index    raw H.264 for N s, reopened across signal drops; .idx = arrival times
-glkvm kvm1 wait nosignal --timeout 900  block until the HDMI signal goes (or `signal` comes back)
-glkvm kvm1 msd                          images, sizes, which one is attached, free space
-glkvm kvm1 msd upload big.iso           socat over TCP (~60-100 MB/s); --http uses kvmd's write (~25 MB/s); --verify
-glkvm kvm1 msd attach big.iso           .iso attaches as CD-ROM; others as a USB disk (--disk/--cd, --rw)
-glkvm kvm1 msd attach pi.img --disk --rw --storage-first   disk for U-Boot / a Pi: flash drive off, storage = interface 0
-glkvm kvm1 msd detach [NAME]            NAME required when the drive is writable (an OS may run from it)
-glkvm kvm1 msd rm NAME
-glkvm kvm1 usb                          UDC state (configured / not attached / default), interface order, LUN files
-glkvm kvm1 usb order storage-first|kvmd
-glkvm kvm1 ssh [CMD...]
-glkvm jobs                              glkvm jobs on this computer: wait, rec, msd upload, and input jobs
+ipkvmctl desktop info                      firmware, USB configured?, HDMI signal, attached media, gadget
+ipkvmctl kvm1 check                        PASS/FAIL for every API route and ssh feature used; rerun after firmware updates
+ipkvmctl desktop shot [out.png]            screenshot; presses Shift to wake a sleeping display (--no-wake)
+ipkvmctl desktop key ctrl+alt+F2 Enter     KeyboardEvent.code names, + for chords; esc/ctrl/alt/f12/a/1 accepted
+ipkvmctl desktop key --repeat-for 20 F11   tap through a firmware window; --hold 10 AltLeft keeps it down
+ipkvmctl desktop type 'a\n'                US-layout ASCII, \n \t \\ escapes; `type -` reads stdin as is
+ipkvmctl desktop mouse click 50% 50%       percent (needs no picture) or capture pixels; --button right, --double; scroll -3
+ipkvmctl desktop boot-menu --after-nosignal   wait for the reboot's signal drop, then tap the inventory's boot_menu key
+ipkvmctl kvm1 rec 600 boot.h264 --index    raw H.264 for N s, reopened across signal drops; .idx = arrival times
+ipkvmctl kvm1 wait nosignal --timeout 900  block until the HDMI signal goes (or `signal` comes back)
+ipkvmctl kvm1 msd                          images, sizes, which one is attached, free space
+ipkvmctl kvm1 msd upload big.iso           socat over TCP (~60-100 MB/s); --http uses kvmd's write (~25 MB/s); --verify
+ipkvmctl kvm1 msd attach big.iso           .iso attaches as CD-ROM; others as a USB disk (--disk/--cd, --rw)
+ipkvmctl kvm1 msd attach pi.img --disk --rw --storage-first   disk for U-Boot / a Pi: flash drive off, storage = interface 0
+ipkvmctl kvm1 msd detach [NAME]            NAME required when the drive is writable (an OS may run from it)
+ipkvmctl kvm1 msd rm NAME
+ipkvmctl kvm1 usb                          UDC state (configured / not attached / default), interface order, LUN files
+ipkvmctl kvm1 usb order storage-first|kvmd
+ipkvmctl kvm1 ssh [CMD...]
+ipkvmctl jobs                              ipkvmctl jobs on this computer: wait, rec, msd upload, and input jobs
 ```
 
-`glkvm TARGET COMMAND --help` has the details. Every error ends as one `glkvm: ...` line and exit status 1.
+`ipkvmctl TARGET COMMAND --help` has the details. Every error ends as one `ipkvmctl: ...` line and exit status 1.
 
 ## What it does for you
 
@@ -130,7 +131,7 @@ glkvm jobs                              glkvm jobs on this computer: wait, rec, 
 - **Reconnects**: `wait`, `rec` and `boot-menu --after-nosignal` reconnect when kvmd drops the websocket, and take
   a minute without kvmd's pings as a dropped connection.
 
-Comet certificates are self-signed, so glkvm doesn't verify the KVM's TLS certificate.
+Comet certificates are self-signed, so ipkvmctl doesn't verify the KVM's TLS certificate.
 
 ## Not done yet
 
@@ -140,14 +141,14 @@ Comet certificates are self-signed, so glkvm doesn't verify the KVM's TLS certif
 - ATX power (`/api/atx`): untested, no ATX board at hand.
 - Keyboard layouts other than US for `type`.
 
-Tested with Comet firmware V1.10.x (kvmd 4.82). `glkvm KVM check` tells you whether yours behaves the same.
+Tested with Comet firmware V1.10.x (kvmd 4.82). `ipkvmctl KVM check` tells you whether yours behaves the same.
 
 ## Tests
 
 `python3 -m unittest discover -s tests` covers everything that needs no KVM: both inventory readers (and that
 they agree, when PyYAML is installed), config and targets, key names and image names, websocket framing and ping
 answers, the signal rule, the virtual-media snapshot, ssh's output markers and retry, the jobs rules and argument
-parsing. `glkvm KVM check` is the live test.
+parsing. `ipkvmctl KVM check` is the live test.
 
 ## License
 

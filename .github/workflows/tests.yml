@@ -19,10 +19,9 @@ jobs:
             yaml: ""
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # uv still provides Python 3.9, which the newest runner images no longer ship
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.python }}
-      - if: matrix.yaml != ''
-        run: pip install ${{ matrix.yaml }}
-      - run: python -m unittest discover -s tests -v
-      - run: python glkvm.py --version
+      - run: uv run --no-project ${{ matrix.yaml && format('--with {0}', matrix.yaml) || '' }} python -m unittest discover -s tests -v
+      - run: uv run --no-project python ipkvmctl.py --version

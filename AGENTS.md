@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Notes for coding agents working on glkvm. What the tool does and how to use it is in README.md.
+Notes for coding agents working on ipkvmctl. What the tool does and how to use it is in README.md.
 
 ## Rules
 
-- One file, `glkvm.py`, standard library only (PyYAML optional, with the fallback reader kept in step). It must run
+- One file, `ipkvmctl.py`, standard library only (PyYAML optional, with the fallback reader kept in step). It must run
   under the system Python (3.9 or newer), from cron and on a fresh machine without a venv. `ffmpeg` and the OpenSSH
   client are the only outside tools.
 - No site-specific names, addresses, passwords or paths in the code, tests or docs: those belong in the user's
@@ -14,7 +14,7 @@ Notes for coding agents working on glkvm. What the tool does and how to use it i
 ## Checking a change
 
 1. `python3 -m unittest discover -s tests` (add a test for any pure logic you touch).
-2. `glkvm <kvm> check`: every API route and ssh feature, PASS/FAIL.
+2. `ipkvmctl <kvm> check`: every API route and ssh feature, PASS/FAIL.
 3. The command you changed, on a real KVM. Test anything that changes state (`msd attach/detach/upload/rm`,
    `usb order`, keys, typing, mouse) only on a KVM whose machine is off or idle, and put its previous state back
    afterwards (attached image, `start_cdrom`/`start_flash`, USB order). Never detach a writable image a machine

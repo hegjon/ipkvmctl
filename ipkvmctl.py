@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""glkvm: drive a GL.iNet Comet KVM (GL-RM1 / GL-RM1PE; GL.iNet's fork of PiKVM's kvmd) from the command line.
+"""ipkvmctl: drive a KVM over IP from the command line. Supported: kvmd-based KVMs, tested on GL.iNet's Comet
+(GL-RM1 / GL-RM1PE, which run GL.iNet's fork of PiKVM's kvmd).
 
-usage: glkvm TARGET COMMAND [ARGS...]      glkvm jobs      glkvm TARGET COMMAND --help
+usage: ipkvmctl TARGET COMMAND [ARGS...]      ipkvmctl jobs      ipkvmctl TARGET COMMAND --help
 
 TARGET is a KVM (its host name or address) or a machine named in the optional inventory, which says which KVM the
-machine is on (`kvm:`). A name without a dot gets the GLKVM_DOMAIN suffix (none by default). Settings come from the
-environment or ~/.config/glkvm/config: GLKVM_PASSWORD, GLKVM_DOMAIN, GLKVM_INVENTORY (see the README).
+machine is on (`kvm:`). A name without a dot gets the IPKVMCTL_DOMAIN suffix (none by default). Settings come from the
+environment or ~/.config/ipkvmctl/config: IPKVMCTL_PASSWORD, IPKVMCTL_DOMAIN, IPKVMCTL_INVENTORY (see the README).
 
 Commands:
   info                       firmware, kvmd, HID, video signal, virtual media, USB gadget at a glance
@@ -19,7 +20,7 @@ Commands:
   wait signal|nosignal       wait for the HDMI signal to come or go (keeps the streamer running itself)
   msd [ls|upload|attach|detach|rm]   virtual media: images, fast upload, attach as CD or as a USB disk
   usb [state|order]          the target side of the USB gadget: UDC state, function order, LUN files
-  ssh [CMD...]               root shell on the KVM (the password is GLKVM_PASSWORD, or asked for)
+  ssh [CMD...]               root shell on the KVM (the password is IPKVMCTL_PASSWORD, or asked for)
 
 Video runs only while a client holds kvmd's websocket; every command that needs it holds its own and answers
 kvmd's pings, so it is not dropped after 10-15 s.
@@ -29,7 +30,7 @@ import getpass, ssl, subprocess, sys, tempfile, threading, time, urllib.error, u
 
 __version__ = "0.1.0"
 
-CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "glkvm")
+CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "ipkvmctl")
 
 
 def read_config(path):
@@ -48,13 +49,13 @@ def setting(conf, key, default=""):
     return os.environ.get(key) or conf.get(key) or default
 
 
-CONFIG = os.environ.get("GLKVM_CONFIG") or os.path.join(CONFIG_DIR, "config")
+CONFIG = os.environ.get("IPKVMCTL_CONFIG") or os.path.join(CONFIG_DIR, "config")
 _conf = read_config(CONFIG)
-PASSWORD = setting(_conf, "GLKVM_PASSWORD")
-DOMAIN = setting(_conf, "GLKVM_DOMAIN")
+PASSWORD = setting(_conf, "IPKVMCTL_PASSWORD")
+DOMAIN = setting(_conf, "IPKVMCTL_DOMAIN")
 if DOMAIN and not DOMAIN.startswith("."):
     DOMAIN = "." + DOMAIN
-INVENTORY = os.path.expanduser(setting(_conf, "GLKVM_INVENTORY", os.path.join(CONFIG_DIR, "inventory.yaml")))
+INVENTORY = os.path.expanduser(setting(_conf, "IPKVMCTL_INVENTORY", os.path.join(CONFIG_DIR, "inventory.yaml")))
 MEDIA = "/userdata/media"
 GADGET = "/sys/kernel/config/usb_gadget/rockchip"
 CTX = ssl._create_unverified_context()  # self-signed certificate on every Comet
@@ -71,11 +72,11 @@ class Dropped(Fail):
 
 
 def password():
-    """The KVM's admin/root password: GLKVM_PASSWORD, else asked for once on a terminal."""
+    """The KVM's admin/root password: IPKVMCTL_PASSWORD, else asked for once on a terminal."""
     global PASSWORD
     if not PASSWORD:
         if not sys.stdin.isatty():
-            raise Fail(f"no password: set GLKVM_PASSWORD, in the environment or in {CONFIG}")
+            raise Fail(f"no password: set IPKVMCTL_PASSWORD, in the environment or in {CONFIG}")
         PASSWORD = getpass.getpass("KVM password (admin/root): ")
     return PASSWORD
 
@@ -179,8 +180,9 @@ def resolve(arg, inventory=None):
         raise Fail(f"bad target {arg!r}: a KVM's host name or address, or a machine in {INVENTORY}")
     info = inv.get(name, {})
     tool = info.get("tool")
-    if tool and tool not in ("glkvm.py", "glkvm"):
-        raise Fail(f"{name} is a {info.get('model', 'non-Comet KVM')}: use {tool}, glkvm only drives GL.iNet Comets")
+    if tool and tool not in ("ipkvmctl", "kvmd"):
+        raise Fail(f"{name} is a {info.get('model', 'KVM ipkvmctl does not drive')}: use {tool}; ipkvmctl drives "
+                   "kvmd-based KVMs (GL.iNet Comet)")
     if machine is None:  # which machine is on this KVM, for messages; none when a multi-port KVM has several
         on_kvm = [h for h, f in inv.items() if str(f.get("kvm") or "").split(":")[0] == name]
         machine = on_kvm[0] if len(on_kvm) == 1 else None
@@ -230,7 +232,7 @@ class Api:
                 cookies = r.headers.get_all("Set-Cookie") or []
                 result = json.load(r).get("result") or {}
         except Fail as e:
-            raise Fail(f"{e} (logging in as admin with GLKVM_PASSWORD)") from None
+            raise Fail(f"{e} (logging in as admin with IPKVMCTL_PASSWORD)") from None
         except ValueError:
             result = {}
         m = next((m for c in cookies if (m := re.match(r"auth_token=([^;]+)", c))), None)
@@ -461,17 +463,17 @@ class Ssh:
     so the key stays valid when the KVM's address changes, and strictly, so a missing key fails at once instead of the askpass
     helper answering the host-key prompt with the password and hanging."""
 
-    BEGIN, END = "__glkvm_begin__", "__glkvm_end__="
+    BEGIN, END = "__ipkvmctl_begin__", "__ipkvmctl_end__="
 
     def __init__(self, target):
         self.t = target
-        self.tmp = tempfile.TemporaryDirectory(prefix="glkvm-")
+        self.tmp = tempfile.TemporaryDirectory(prefix="ipkvmctl-")
         askpass = os.path.join(self.tmp.name, "askpass")
         with open(askpass, "w") as f:
-            f.write('#!/bin/sh\nprintf "%s\\n" "$GLKVM_ASKPASS_PASSWORD"\n')
+            f.write('#!/bin/sh\nprintf "%s\\n" "$IPKVMCTL_ASKPASS_PASSWORD"\n')
         os.chmod(askpass, 0o700)
         self.env = dict(os.environ, SSH_ASKPASS=askpass, SSH_ASKPASS_REQUIRE="force", DISPLAY=":0",
-                        GLKVM_ASKPASS_PASSWORD=password())
+                        IPKVMCTL_ASKPASS_PASSWORD=password())
 
     def argv(self, *cmd, tty=False):
         return ["ssh", "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive",
@@ -526,8 +528,9 @@ class Ssh:
 # every session of the user on this computer shares it.
 
 _RUN = f"/run/user/{os.getuid()}"
-JOBS = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or (_RUN if os.path.isdir(_RUN) else f"/tmp/glkvm-{os.getuid()}"),
-                    "glkvm")
+JOBS = os.path.join(os.environ.get("XDG_RUNTIME_DIR")
+                    or (_RUN if os.path.isdir(_RUN) else f"/tmp/ipkvmctl-{os.getuid()}"),
+                    "ipkvmctl")
 
 
 def jobs_live(kvm=None):
@@ -552,7 +555,7 @@ def jobs_live(kvm=None):
 
 
 class Job:
-    """What a command does about other glkvm jobs on its KVM (the parser's job= per command): None nothing; "note"
+    """What a command does about other ipkvmctl jobs on its KVM (the parser's job= per command): None nothing; "note"
     lists them; "job" also registers this one for others to see; "input" also refuses to start while another job
     sends input, unless forced."""
 
@@ -565,7 +568,7 @@ class Job:
         if kind == "input" and not force and any(j.get("input") for j in others):
             raise Fail(f"{target.name} already has a job sending input:\n{lines}\n(--force to run anyway)")
         if others:
-            log(f"note: other glkvm jobs on {target.name}:\n{lines}")
+            log(f"note: other ipkvmctl jobs on {target.name}:\n{lines}")
         if kind == "note":
             return
         os.makedirs(JOBS, exist_ok=True)
@@ -1043,7 +1046,7 @@ def cmd_msd_upload(t, a):
     if name in m.images and not a.force:
         raise Fail(f"{name} already exists on {t.name} ({m.images[name].get('size'):,} bytes): --force replaces it")
     if size > m.free + m.images.get(name, {}).get("size", 0):
-        raise Fail(f"not enough space on {t.name}: {size:,} > {m.free:,} bytes free (glkvm {t.name} msd rm NAME)")
+        raise Fail(f"not enough space on {t.name}: {size:,} > {m.free:,} bytes free (ipkvmctl {t.name} msd rm NAME)")
     t0 = time.monotonic()
     if a.http:
         if name in m.images:  # kvmd's write refuses an existing name
@@ -1090,7 +1093,7 @@ def upload_socat(t, path, name, size):
     with Ssh(t) as s:
         for _ in range(3):  # a port another upload holds makes socat exit: take another
             port = random.randrange(5300, 5400)
-            pf = f"/tmp/glkvm-upload-{port}-{os.urandom(4).hex()}.pid"
+            pf = f"/tmp/ipkvmctl-upload-{port}-{os.urandom(4).hex()}.pid"
             ours = (f"p=$(cat {pf} 2>/dev/null) && tr '\\0' ' ' </proc/$p/cmdline 2>/dev/null "
                     f"| grep -q TCP-LISTEN:{port},")
             # idempotent, as Ssh.run may repeat it: a repeat finds its own socat listening
@@ -1176,7 +1179,7 @@ def cmd_msd_attach(t, a):
     api = Api(t)
     m = Msd(api)
     if a.name not in m.images:
-        raise Fail(f"no image {a.name!r} on {t.name} (glkvm {t.name} msd ls)")
+        raise Fail(f"no image {a.name!r} on {t.name} (ipkvmctl {t.name} msd ls)")
     cd = a.cd if a.cd is not None else a.name.lower().endswith(".iso")
     if a.rw and cd:
         raise Fail("--rw is for a disk; a CD-ROM is read-only (add --disk)")
@@ -1204,7 +1207,7 @@ def cmd_msd_detach(t, a):
         return log("nothing attached")
     if m.drive.get("rw") and a.name != m.attached and not a.force:
         raise Fail(f"{m.attached} is attached writable (an OS may run from it): name it to detach "
-                   f"(glkvm {t.name} msd detach {m.attached})")
+                   f"(ipkvmctl {t.name} msd detach {m.attached})")
     if a.name and a.name != m.attached and not a.force:
         raise Fail(f"{m.attached} is attached, not {a.name}")
     api.post("msd/set_connected", connected=0)
@@ -1277,7 +1280,7 @@ def cmd_usb(t, a):
     ifs = st["interfaces"]
     if ifs and not ifs[0].startswith("mass_storage") and any(f.startswith("mass_storage") for f in ifs):
         print("note: storage is not interface 0, so U-Boot and other bootloaders that probe only the first interface "
-              "miss it: glkvm TARGET usb order storage-first")
+              "miss it: ipkvmctl TARGET usb order storage-first")
 
 
 def usb_order(t, order):
@@ -1313,18 +1316,18 @@ def cmd_jobs():
     for j in js:
         print(f"{j['kvm']:<8} pid {j['pid']:<8} since {j['since']}  {j['what']}")
     if not js:
-        print("no glkvm jobs running")
+        print("no ipkvmctl jobs running")
 
 
 # ------------------------------------------------------------------------------------------------------------ CLI
 
 def parser():
-    p = argparse.ArgumentParser(prog="glkvm", description=__doc__.split("\n\n")[0],
+    p = argparse.ArgumentParser(prog="ipkvmctl", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n", 2)[2])
-    p.add_argument("--version", action="version", version=f"glkvm {__version__}")
+    p.add_argument("--version", action="version", version=f"ipkvmctl {__version__}")
     p.add_argument("target", help="a KVM's host name or address, or a machine in the inventory")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
-    # job=: what the command does about other glkvm jobs on the KVM (class Job)
+    # job=: what the command does about other ipkvmctl jobs on the KVM (class Job)
 
     s = sub.add_parser("info", help="state at a glance")
     s.add_argument("--json", action="store_true")
@@ -1447,10 +1450,10 @@ def main(argv=None):
         with Job(t, shlex.join(argv[1:]), a.job(a) if callable(a.job) else a.job, getattr(a, "force", False)):
             a.fn(t, a)
     except Fail as e:
-        print(f"glkvm: {e}", file=sys.stderr)
+        print(f"ipkvmctl: {e}", file=sys.stderr)
         sys.exit(1)
     except (OSError, subprocess.SubprocessError) as e:  # a local file, ffmpeg or ssh missing, a full disk
-        print(f"glkvm: {e}", file=sys.stderr)
+        print(f"ipkvmctl: {e}", file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         sys.exit(130)

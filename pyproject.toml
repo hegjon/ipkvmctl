@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "glkvm"
+name = "ipkvmctl"
 dynamic = ["version"]
-description = "Command-line tool for GL.iNet Comet KVMs (GL-RM1, GL-RM1PE): screenshots, keys, virtual media"
+description = "Command-line tool for KVMs over IP (GL.iNet Comet, kvmd): screenshots, keys, virtual media"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "Jonny Heggheim"}]
@@ -26,14 +26,14 @@ classifiers = [
 yaml = ["PyYAML"]
 
 [project.urls]
-Homepage = "https://github.com/hegjon/glkvm"
-Issues = "https://github.com/hegjon/glkvm/issues"
+Homepage = "https://github.com/hegjon/ipkvmctl"
+Issues = "https://github.com/hegjon/ipkvmctl/issues"
 
 [project.scripts]
-glkvm = "glkvm:main"
+ipkvmctl = "ipkvmctl:main"
 
 [tool.setuptools]
-py-modules = ["glkvm"]
+py-modules = ["ipkvmctl"]
 
 [tool.setuptools.dynamic]
-version = {attr = "glkvm.__version__"}
+version = {attr = "ipkvmctl.__version__"}
