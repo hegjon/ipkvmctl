@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glkvm"
+dynamic = ["version"]
+description = "Command-line tool for GL.iNet Comet KVMs (GL-RM1, GL-RM1PE): screenshots, keys, virtual media"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Jonny Heggheim"}]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["kvm", "kvm-over-ip", "gl.inet", "comet", "pikvm", "kvmd"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Hardware",
+    "Topic :: System :: Systems Administration",
+]
+
+[project.optional-dependencies]
+yaml = ["PyYAML"]
+
+[project.urls]
+Homepage = "https://github.com/hegjon/glkvm"
+Issues = "https://github.com/hegjon/glkvm/issues"
+
+[project.scripts]
+glkvm = "glkvm:main"
+
+[tool.setuptools]
+py-modules = ["glkvm"]
+
+[tool.setuptools.dynamic]
+version = {attr = "glkvm.__version__"}

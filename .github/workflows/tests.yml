@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.9", "3.11", "3.13"]
+        yaml: ["", "PyYAML"]
+        include:
+          - os: macos-latest
+            python: "3.13"
+            yaml: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - if: matrix.yaml != ''
+        run: pip install ${{ matrix.yaml }}
+      - run: python -m unittest discover -s tests -v
+      - run: python glkvm.py --version

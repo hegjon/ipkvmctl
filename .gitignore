@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+*.png
+*.jpg
+*.h264
+*.idx
+.pytest_cache/
